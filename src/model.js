@@ -102,11 +102,16 @@ export function validate(g, { scheduling = false } = {}) {
 export function exampleGathering() {
   const g = newGathering(); g.name = 'A weekend around the table';
   const dinner = g.occasions[0]; dinner.name = 'Saturday dinner';
-  g.occasions.push({ id: uid(), name: 'Sunday lunch', servingAt: dinner.servingAt + 18 * 3600000 });
+  const saturday = new Date(localInput(dinner.servingAt, g.zone) + 'Z');
+  saturday.setUTCDate(saturday.getUTCDate() + (6 - saturday.getUTCDay() + 7) % 7);
+  dinner.servingAt = parseLocal(saturday.toISOString().slice(0, 16), g.zone);
+  g.planningStart = dinner.servingAt - 2 * 86400000;
+  const sunday = new Date(+saturday + 18 * 3600000);
+  g.occasions.push({ id: uid(), name: 'Sunday lunch', servingAt: parseLocal(sunday.toISOString().slice(0, 16), g.zone) });
   g.resources.push({ id: uid(), name: 'Instant Pot / slow cooker', gapMinutes: null, windows: [] });
   g.people.push({ id: uid(), name: 'Cook 1', windows: [] });
   const make = (name, minutes, hold, resource, occasion = dinner) => {
-    const d = newDish(g); Object.assign(d, { name, occasionId: occasion.id, canHold: hold > 0, holdMinutes: hold, holdMethod: hold ? 'Covered, off the appliance — confirm with your recipe' : '' });
+    const d = newDish(g); Object.assign(d, { name, occasionId: occasion.id, canHold: hold > 0, holdMinutes: hold, holdMethod: hold ? 'Example: replace with your recipe’s holding method and limit' : '' });
     Object.assign(d.steps[0], { name: 'Cook', minutes, resources: [resource.id], mode: resource === g.resources[0] ? '375°F' : 'Pressure cook' });
     g.dishes.push(d); return d;
   };

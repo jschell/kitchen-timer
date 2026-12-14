@@ -43,7 +43,7 @@ test('edit serving occasions, add a dish and step, then preserve explicit zero o
   await page.reload();await expect(page.getByRole('heading',{name:'Fruit salad',exact:true})).toBeVisible();
 });
 test('offline reload retains state and can run the worker at the Pages subpath',async({page,context})=>{
-  await example(page);await expect(page.locator('#offline-status')).toHaveText(/Ready offline/);
+  await example(page);await expect(page.locator('#offline-status')).toHaveText(/Ready offline/);await expect(page.locator('#update-app')).not.toBeVisible();
   await context.setOffline(true);await page.reload();await expect(page.getByRole('heading',{name:'A weekend around the table'})).toBeVisible();await build(page);
   await expect(page.locator('#offline-status')).toContainText('Ready offline');await context.setOffline(false);
 });
@@ -74,4 +74,37 @@ test('recipe timer restoration excludes padding; progress makes a reviewed repla
 });
 test('print uses readable checklist and hides interactive controls',async({page})=>{
   await example(page);await build(page);await page.emulateMedia({media:'print'});await expect(page.locator('.hero')).toBeVisible();await expect(page.locator('.row-actions').first()).not.toBeVisible();await expect(page.locator('.schedule-row').first()).toBeVisible();
+});
+
+test('narrow and desktop layouts keep controls in reach',async({page})=>{
+  await example(page);
+  for(const width of [320,375,768,1280]){
+    await page.setViewportSize({width,height:900});
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),`overflow at ${width}px`).toBe(true);
+  }
+  await page.setViewportSize({width:375,height:667});await page.getByRole('button',{name:'+ Add dish',exact:true}).click();
+  expect(await page.locator('#editor').evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+});
+test('database transaction rejects concurrent stale revisions even without broadcasts',async({page})=>{
+  await example(page);
+  const result=await page.evaluate(async()=>{
+    const {listGatherings,saveGathering}=await import('./src/storage.js');const g=(await listGatherings())[0];
+    const a=structuredClone(g),b=structuredClone(g);a.name='Concurrent A';b.name='Concurrent B';
+    const results=await Promise.allSettled([saveGathering(a),saveGathering(b)]);
+    return results.map(x=>x.status==='fulfilled'?'saved':x.reason.constructor.name);
+  });
+  expect(result.filter(x=>x==='saved')).toHaveLength(1);expect(result).toContain('StaleRevisionError');
+});
+test('corrupt local records are retained and can be exported for recovery',async({page})=>{
+  await example(page);
+  await page.evaluate(async()=>{
+    const db=await new Promise((res,rej)=>{const r=indexedDB.open('family-kitchen-timer',1);r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);});
+    await new Promise((res,rej)=>{const tx=db.transaction('gatherings','readwrite');tx.objectStore('gatherings').put({id:'broken-record',revision:0,updatedAt:1});tx.oncomplete=res;tx.onerror=()=>rej(tx.error);});db.close();
+  });
+  await page.reload();await expect(page.locator('#recovery')).toContainText('remain untouched');await expect(page.locator('.hero h1')).toHaveText('A weekend around the table');
+  const download=page.waitForEvent('download');await page.getByRole('button',{name:'Export recovery data'}).click();expect((await download).suggestedFilename()).toBe('gather-recovery.json');
+});
+test('worker startup failure releases the busy state and keeps the menu editable',async({page})=>{
+  await example(page);await page.evaluate(()=>{window.Worker=class { constructor(){throw Error('Simulated worker failure');} };});
+  await page.getByRole('button',{name:'Build cooking plan',exact:true}).click();await expect(page.locator('#notice')).toContainText('Simulated worker failure');await expect(page.getByRole('button',{name:'Build cooking plan',exact:true})).toBeEnabled();
 });

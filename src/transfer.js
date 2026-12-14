@@ -1,4 +1,4 @@
-import { SCHEMA, validate, clone, uid } from './model.js';
+import { SCHEMA, validate, clone, uid, paddedMinutes } from './model.js';
 import { verifySchedule } from './scheduler.js';
 export const MAX_IMPORT_BYTES = 2 * 1024 * 1024;
 export function exportDocument(g) {
@@ -15,12 +15,12 @@ export function parseImport(text) {
   if (scheduleWasStale) g.schedule = null;
   if (g.schedule) {
     if (g.schedule.status !== 'ready' || !Array.isArray(g.schedule.rows)) throw Error('Invalid saved schedule.');
-    const errors = verifySchedule(g, g.schedule.rows);
+    const errors = [...validate(g, { scheduling: true }), ...verifySchedule(g, g.schedule.rows)];
     if (errors.length) throw Error(`Saved schedule is invalid: ${errors.join(' ')}`);
     // Rebuild visible labels/annotations from validated input, never imported HTML.
     for (const r of g.schedule.rows) {
       const d = g.dishes.find(d => d.steps.some(s => s.id === r.stepId)), s = d.steps.find(s => s.id === r.stepId);
-      Object.assign(r, { dishId: d.id, dishName: d.name, stepName: s.name, resources: s.resources, personId: s.personId, mode: s.mode, kind: s.kind, recipeMinutes: s.minutes });
+      Object.assign(r, { dishId: d.id, dishName: d.name, stepName: s.name, resources: s.resources, personId: s.personId, mode: s.mode, kind: s.kind, recipeMinutes: s.minutes, extraMinutes: paddedMinutes(g, s) - s.minutes, progress: s.progress, pinned: s.pinnedStart !== null, dependsOn: s.dependsOn });
     }
   }
   return { gathering: g, exportedAt: doc.exportedAt, scheduleWasStale };

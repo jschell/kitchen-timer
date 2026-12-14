@@ -4,13 +4,13 @@ Source: [ideas specification](https://github.com/jschell/Ideas-for-projects/blob
 
 ## Stages
 
-- [ ] 1. Domain model and contracts: gatherings, serving occasions, dish instances, dependent steps, physical resources, people, holding, local dates and time zones.
-- [ ] 2. Scheduling: backward placement across all dishes/days, explicit holding rules, equipment/person constraints, adjustable overage and overrides, independent validation and actionable conflicts.
-- [ ] 3. Mobile interface: event/menu setup, dish/step editor, equipment, assignments, chronological schedule, resource timeline, print and reusable examples.
-- [ ] 4. Local persistence and transfer: IndexedDB, schema validation, revisions across tabs, visible save state, export and previewed copy/replace import.
-- [ ] 5. Cooking: absolute recipe deadlines, progress, overdue/next actions, pinned work and preview/accept replanning.
-- [ ] 6. PWA: manifest/icons, offline readiness, scoped versioned asset cache, explicit updates, GitHub Pages workflow and CI.
-- [ ] 7. Verification: scheduler/time/transfer tests; browser integration including offline, import/export, concurrency, print and mobile layout; review against every source requirement.
+- [x] 1. Domain model and contracts: gatherings, serving occasions, dish instances, dependent steps, physical resources, people, holding, local dates and time zones.
+- [x] 2. Scheduling: backward placement across all dishes/days, explicit holding rules, equipment/person constraints, adjustable overage and overrides, independent validation and actionable conflicts.
+- [x] 3. Mobile interface: event/menu setup, dish/step editor, equipment, assignments, chronological schedule, resource timeline, print and reusable examples.
+- [x] 4. Local persistence and transfer: IndexedDB, schema validation, revisions across tabs, visible save state, export and previewed copy/replace import.
+- [x] 5. Cooking: absolute recipe deadlines, progress, overdue/next actions, pinned work and preview/accept replanning.
+- [x] 6. PWA: manifest/icons, offline readiness, scoped versioned asset cache, explicit updates, GitHub Pages workflow and CI.
+- [x] 7. Verification: scheduler/time/transfer tests; browser integration including offline, import/export, concurrency, print and mobile layout; review against every source requirement.
 
 ## Scope decisions
 
@@ -21,3 +21,10 @@ The scheduling search is bounded. Its failure states distinguish invalid inputs,
 ## Delivery
 
 Publish application code only in this repository. No household plans are committed or uploaded. Use JSON exports for backup/transfer. No account or backend. Checkpoints will be committed as stages complete.
+
+## Current verification
+
+- 23 Node tests pass, including 50 varied complete menus checked independently.
+- 13 Chromium browser scenarios pass: mobile/desktop layout, editor workflows, offline scheduling, persistence, safe import/export, print, stale revisions, quota failure, corrupt-record recovery, worker errors, timers and explicit PWA updates.
+- CI runner pinned to ubuntu-24.04 because the pinned Playwright release does not support the moving ubuntu-latest (26.04) image. PR CI and Pages deployment are checked separately at delivery.
+- Real iPhone locked/background/closed alarm behavior, install UX and family menu-entry effort remain explicit manual acceptance checks.
