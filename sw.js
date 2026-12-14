@@ -1,4 +1,4 @@
-const VERSION = '24124cf6f5479276';
+const VERSION = '7f049af7e1a05af6';
 const PREFIX = `gather:${new URL(self.registration.scope).pathname}:`;
 const CACHE = PREFIX + VERSION;
 const ASSETS = [
