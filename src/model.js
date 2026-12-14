@@ -1,4 +1,5 @@
 import { MINUTE, localInput, parseLocal, validZone } from './time.js';
+import { validateActivities, expandActivities } from './activities.js';
 export const SCHEMA = 1;
 export const KINDS = ['prep', 'preheat', 'cook', 'release', 'rest', 'cool', 'hold', 'store', 'reheat', 'finish', 'cleanup'];
 export const uid = () => globalThis.crypto.randomUUID();
@@ -11,11 +12,11 @@ export function newGathering() {
     planningStart: servingAt - 2 * 86400000, gapMinutes: 20, extraPerHour: 10,
     occasions: [{ id: uid(), name: 'Dinner', servingAt }],
     resources: [{ id: uid(), name: 'Oven', gapMinutes: null, windows: [] }],
-    people: [], dishes: [], schedule: null, updatedAt: Date.now() };
+    people: [], activities: [], dishes: [], schedule: null, updatedAt: Date.now() };
 }
 export function newStep() {
   return { id: uid(), name: 'Cook', kind: 'cook', minutes: 60, resources: [], personId: null,
-    mode: '', extraPerHour: null, dependsOn: [], pinnedStart: null, progress: null };
+    mode: '', handsOn: null, extraPerHour: null, dependsOn: [], pinnedStart: null, progress: null };
 }
 export function newDish(g) {
   const step = newStep(); step.resources = g.resources[0] ? [g.resources[0].id] : [];
@@ -46,8 +47,9 @@ export function validate(g, { scheduling = false } = {}) {
   }
   add(g.occasions.length <= 50 && g.resources.length <= 30 && g.people.length <= 30 && g.dishes.length <= 40, 'Limit: 50 occasions, 30 appliances, 30 people, 40 dishes.');
   if (g.dishes.some(d => !d || !Array.isArray(d.steps)) || [...g.occasions, ...g.resources, ...g.people].some(x => !x || typeof x !== 'object')) return [...errors, 'Malformed records or step lists.'];
+  const activityErrors = validateActivities(g); errors.push(...activityErrors);
   const allIds = new Set();
-  for (const x of [...g.occasions, ...g.resources, ...g.people, ...g.dishes, ...g.dishes.flatMap(d => Array.isArray(d?.steps) ? d.steps : [])]) {
+  for (const x of [...g.occasions, ...g.resources, ...g.people, ...(Array.isArray(g.activities) ? g.activities : []), ...g.dishes, ...g.dishes.flatMap(d => Array.isArray(d?.steps) ? d.steps : [])]) {
     if (!x || typeof x !== 'object') return [...errors, 'Invalid record.'];
     add(text(x.id) && !!x.id && !allIds.has(x.id), 'Record IDs must be nonempty and unique.'); allIds.add(x.id);
     add(text(x.name) && !!x.name.trim(), 'Every occasion, appliance, person, dish and step needs a name.');
@@ -75,6 +77,7 @@ export function validate(g, { scheduling = false } = {}) {
     let prefixEnded = false;
     for (const [i, s] of d.steps.entries()) {
       add(KINDS.includes(s.kind) && integer(s.minutes, 1, 10080), `Invalid step type/duration: ${d.name} / ${s.name}.`);
+      add([undefined, null, true, false].includes(s.handsOn), `Invalid attention setting: ${s.name}.`);
       add(text(s.mode) && (s.extraPerHour === null || integer(s.extraPerHour, 0, 60)), `Invalid mode or overage: ${s.name}.`);
       add(Array.isArray(s.resources) && s.resources.length <= 30 && new Set(s.resources).size === s.resources.length && s.resources.every(id => g.resources.some(r => r.id === id)), `Missing or duplicate appliance: ${s.name}.`);
       add(s.personId === null || g.people.some(p => p.id === s.personId), `Missing cook: ${s.name}.`);
@@ -97,6 +100,7 @@ export function validate(g, { scheduling = false } = {}) {
     visiting.delete(id); done.add(id); return true;
   }
   add([...graph.keys()].every(visit), 'Dependencies contain a cycle.');
+  if (scheduling && !errors.length) { try { expandActivities(g); } catch (e) { errors.push(e.message); } }
   return [...new Set(errors)];
 }
 export function exampleGathering() {

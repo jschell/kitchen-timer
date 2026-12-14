@@ -4,6 +4,7 @@ import { listGatherings, saveGathering, deleteGathering, StaleRevisionError } fr
 import { exportDocument, parseImport, importedCopy, MAX_IMPORT_BYTES } from './transfer.js';
 import { timerState } from './timers.js';
 import { setupPWA } from './pwa.js';
+import { newActivity, expandActivities, needsAttention } from './activities.js';
 
 const app = document.querySelector('#app'), dialog = document.querySelector('#editor');
 const esc = x => String(x ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -59,8 +60,8 @@ function render() {
   const first = [...g.occasions].sort((a, b) => a.servingAt - b.servingAt)[0];
   const unfinished = g.dishes.flatMap(d => d.steps).filter(s => s.progress?.end == null).length;
   app.innerHTML = `<div class="topbar"><label>Your gatherings<select id="gathering-select">${gatherings.map(x => option(x.id, x.name, x.id === g.id)).join('')}${!gatherings.some(x => x.id === g.id) ? option(g.id, g.name, true) : ''}</select></label><div class="actions">${btn('new', '+ New')}${btn('import', 'Import')}${btn('export', 'Export backup')}${btn('print', 'Print')}${btn('more', 'Manage')}</div></div>
-    <section class="hero"><div><p class="eyebrow">Bring it all to the table</p><h1>${esc(g.name)}</h1><p>${first ? esc(display(first.servingAt)) : 'Add a serving occasion'}</p><p class="summary">${g.occasions.length} serving occasion${g.occasions.length === 1 ? '' : 's'} · ${g.dishes.length} dishes · ${g.resources.length} appliances · ${esc(g.zone)}</p><div class="actions hero-actions">${btn('settings', 'Serving times & buffers', 'small')}${btn('generate', 'Schedule all dishes', 'small')}</div></div><div class="hero-clock"><strong>${g.dishes.length}</strong><span>on the menu</span></div></section>
-    <nav class="tabs" role="tablist" aria-label="Planner views"><button role="tab" id="tab-plan" aria-controls="panel" aria-selected="${tab === 'plan'}" data-action="tab-plan">Plan the menu</button><button role="tab" id="tab-cook" aria-controls="panel" aria-selected="${tab === 'cook'}" data-action="tab-cook">Cooking plan${unfinished ? ` · ${unfinished}` : ''}</button></nav>
+    <section class="hero"><div><p class="eyebrow">Bring it all to the table</p><h1>${esc(g.name)}</h1><p>${first ? esc(display(first.servingAt)) : 'Add a serving occasion'}</p><p class="summary">${g.occasions.length} serving occasion${g.occasions.length === 1 ? '' : 's'} · ${g.dishes.length} dishes · ${g.resources.length} appliances · ${esc(g.zone)}</p><div class="actions hero-actions">${btn('settings', 'Serving times & buffers', 'small')}${btn('activities', 'Meals & breaks', 'small')}${btn('generate', 'Schedule all dishes', 'small')}</div></div><div class="hero-clock"><strong>${g.dishes.length}</strong><span>on the menu</span></div></section>
+    ${startSummary(g.schedule)}<nav class="tabs" role="tablist" aria-label="Planner views"><button role="tab" id="tab-plan" aria-controls="panel" aria-selected="${tab === 'plan'}" data-action="tab-plan">Plan the menu</button><button role="tab" id="tab-cook" aria-controls="panel" aria-selected="${tab === 'cook'}" data-action="tab-cook">Cooking plan${unfinished ? ` · ${unfinished}` : ''}</button></nav>
     <section id="panel" role="tabpanel" aria-labelledby="tab-${tab}">${tab === 'plan' ? menuView() : cookingView()}</section>`;
   if (busy) app.querySelectorAll('[data-action="generate"]').forEach(b => { b.disabled = true; b.textContent = 'Finding a place for everything…'; });
   tick();
@@ -69,10 +70,24 @@ function menuView() {
   return `<div class="grid"><div><section class="card"><div class="section-title"><h2>On the menu</h2>${btn('dish-add', '+ Add dish', 'primary')}</div><p class="caption">Give each dish a serving time. We’ll find its place in the kitchen.</p>
     ${g.dishes.length ? g.dishes.map(d => `<article class="dish"><div class="dish-head"><div><h3>${esc(d.name)}</h3><p>${esc(display(target(g, d)))} · ${d.servings} serving${d.servings === 1 ? '' : 's'}</p><p class="muted">${esc(d.steps.map(s => `${s.name} ${duration(s.minutes)}`).join(' → '))}</p></div><div class="dish-buttons">${btn('dish-edit', 'Edit', 'small', d.id)}${btn('dish-copy', 'Duplicate', 'small', d.id)}${btn('dish-delete', 'Remove', 'small danger', d.id)}</div></div><div class="chips"><span class="chip">${esc(duration(d.steps.reduce((a, s) => a + paddedMinutes(g, s), 0)))} reserved</span><span class="chip ${d.canHold === null ? 'amber' : ''}">${d.canHold === null ? 'Holding rule needed' : d.canHold ? `Can wait ${esc(duration(d.holdMinutes))}` : 'Serve immediately'}</span>${[...new Set(d.steps.flatMap(s => s.resources))].map(id => `<span class="chip">${esc(g.resources.find(r => r.id === id)?.name)}</span>`).join('')}</div>${d.canHold ? `<p class="caption">${esc(d.holdMethod)}</p>` : ''}</article>`).join('') : `<div class="empty"><div class="illustration" aria-hidden="true">◌</div><h2>What are we making?</h2><p class="muted">Start with the dishes. Add detailed steps as you go.</p>${btn('dish-add', 'Add the first dish', 'primary')}</div>`}</section>
     <section class="card"><div class="section-title"><h2>A place in the schedule</h2>${btn('generate', g.schedule ? 'Preview updated plan' : 'Build cooking plan', 'primary')}</div><p class="caption">Checks all dishes and days together. Equipment is reserved exclusively, including your planning allowances.</p>${g.schedule ? `<p><span class="chip ${g.schedule.stale ? 'amber' : ''}">${g.schedule.stale ? 'Needs replanning' : 'Plan accepted'}</span> ${btn('tab-cook', 'View cooking plan', 'small')}</p>` : ''}${saveStatus()}</section></div>
-    <aside class="sidebar">${settingsCard()}${equipmentCard('resources', 'Your kitchen')}${equipmentCard('people', 'Who’s cooking?')}<section class="card"><h2>Make room for the real world</h2><p class="caption">Explicit holding and storage steps reserve the equipment they use. A rest off the oven frees it for the next dish.</p></section></aside></div>`;
+    <aside class="sidebar">${settingsCard()}${activitiesCard()}${equipmentCard('resources', 'Your kitchen')}${equipmentCard('people', 'Who’s cooking?')}<section class="card"><h2>Make room for the real world</h2><p class="caption">Explicit holding and storage steps reserve the equipment they use. A rest off the oven frees it for the next dish.</p></section></aside></div>`;
 }
 function settingsCard() {
-  return `<section class="card"><div class="section-title"><h2>At the table</h2>${btn('settings', 'Edit', 'small')}</div>${g.occasions.map(o => `<div class="equipment"><div><p><strong>${esc(o.name)}</strong></p><p class="caption">${esc(display(o.servingAt))}</p></div></div>`).join('')}<div class="chips"><span class="chip">${g.gapMinutes}m between items</span><span class="chip">+${g.extraPerHour}m / cooking hour</span></div><p class="caption">Earliest start: ${esc(display(g.planningStart))}</p></section>`;
+  return `<section class="card"><div class="section-title"><h2>At the table</h2>${btn('settings', 'Edit', 'small')}</div>${g.occasions.map(o => `<div class="equipment"><div><p><strong>${esc(o.name)}</strong></p><p class="caption">${esc(display(o.servingAt))}</p></div></div>`).join('')}<div class="chips"><span class="chip">${g.gapMinutes}m between items</span><span class="chip">+${g.extraPerHour}m / cooking hour</span></div><p class="caption">Planning allowed from: ${esc(display(g.planningStart))}</p></section>`;
+}
+function activityDescription(a) {
+  return `${a.repeat === 'daily' ? 'Every day' : a.date} · ${a.startTime}–${a.endTime}${a.endTime < a.startTime ? ' (+1 day)' : ''} · ${a.scope === 'hands-on' ? 'Family break' : a.scope === 'all' ? 'All kitchen work blocked' : 'Selected cooks / appliances'}`;
+}
+function activitiesCard() {
+  return `<section class="card"><div class="section-title"><h2>Meals & breaks</h2>${btn('activity-add', '+ Add block', 'small')}</div><p class="caption">Time for the rest of the day. Daily blocks repeat across the whole gathering.</p>${(g.activities ?? []).map(a => `<div class="equipment"><div><p><strong>${esc(a.name)}</strong></p><p class="caption">${esc(activityDescription(a))}</p></div>${btn('activity-edit', 'Edit', 'small', a.id)}</div>`).join('') || '<p class="caption">No time blocked yet.</p>'}${btn('activity-presets', 'Add daily meal blocks', 'small')}</section>`;
+}
+function startSummary(plan) {
+  if (!plan?.rows?.length) return '';
+  const earlier = plan.earliestPlan;
+  return `<section class="start-summary ${plan.stale ? 'is-stale' : ''}" aria-label="Cooking start times"><div><p class="eyebrow">${plan.stale ? 'Previous plan · needs replanning' : 'First task in this plan'}</p><strong data-first-start>${esc(display(Math.min(...plan.rows.map(r => r.start))))}</strong></div><div><p class="eyebrow">${earlier?.earliestComplete ? 'Earliest feasible start' : 'Earliest feasible start found'}</p><strong data-earliest-start>${earlier?.rows?.length ? esc(display(Math.min(...earlier.rows.map(r => r.start)))) : 'Preview a new plan to calculate'}</strong><p class="caption">${earlier?.earliestComplete ? 'Respects holding limits, activities and shared resources.' : earlier ? 'A valid earlier option. Search limit reached; an earlier start may exist.' : ''}</p></div></section>`;
+}
+function visibleActivities() {
+  try { return expandActivities(g); } catch { return []; }
 }
 function equipmentCard(type, title) {
   return `<section class="card"><div class="section-title"><h2>${title}</h2>${btn(type === 'resources' ? 'resource-add' : 'person-add', '+ Add', 'small')}</div>${g[type].length ? g[type].map(r => `<div class="equipment"><div><p><strong>${esc(r.name)}</strong></p><p class="caption">${type === 'resources' ? `${r.gapMinutes ?? g.gapMinutes}m gap · ` : ''}${r.windows.length ? `${r.windows.length} availability window(s)` : 'Available throughout plan'}</p></div>${btn(type === 'resources' ? 'resource-edit' : 'person-edit', 'Edit', 'small', r.id)}</div>`).join('') : '<p class="caption">Optional: assign hands-on steps to prevent overlapping work.</p>'}</section>`;
@@ -82,11 +97,16 @@ function cookingView() {
   const next = planRows().find(r => !findStep(r.stepId).s?.progress);
   return `<div class="grid"><div><section class="card"><div class="section-title"><h2>The cooking plan</h2>${btn('generate', 'Preview replan', 'primary')}</div>${g.schedule?.stale ? '<div class="alert">Inputs or actual progress changed. This is the previous plan. Preview and accept a new schedule before starting more steps.</div>' : ''}${!g.schedule ? '<div class="empty"><h2>Let’s work backward.</h2><p class="muted">Build a plan to see when each dish needs to start.</p></div>' : ''}
     <div class="schedule-tools"><label>Show serving occasion<select id="occasion-filter">${option('', 'All occasions', !occasionFilter)}${g.occasions.map(o => option(o.id, o.name, occasionFilter === o.id)).join('')}</select></label>${btn('view-list', 'Checklist', view === 'list' ? 'primary' : '')}${btn('view-timeline', 'Appliances', view === 'timeline' ? 'primary' : '')}</div>
-    ${view === 'list' ? checklist(rows) : timeline(rows)}${saveStatus()}</section></div><aside class="sidebar">${next ? `<section class="card next-card"><p class="eyebrow">Up next in the accepted plan</p><h2>${esc(next.dishName)}</h2><p>${esc(next.stepName)} · ${esc(display(next.start))}</p></section>` : ''}<section class="card"><h2>While you cook</h2><p class="caption">Recipe timers exclude the planning allowance. Check doneness yourself. Timer alerts require this app to remain open and active.</p><label class="check"><input id="alerts" type="checkbox" ${alertsEnabled ? 'checked' : ''}>Sound and notification alerts while open</label><label class="check" style="margin-top:14px"><input id="wake" type="checkbox" ${wakeLock ? 'checked' : ''}>Keep screen awake when supported</label>${btn('reset-progress', 'Reset cooking progress', 'small danger')}</section>${settingsCard()}</aside></div>`;
+    ${view === 'list' ? checklist(rows) : timeline(rows)}${saveStatus()}</section></div><aside class="sidebar">${next ? `<section class="card next-card"><p class="eyebrow">Up next in the accepted plan</p><h2>${esc(next.dishName)}</h2><p>${esc(next.stepName)} · ${esc(display(next.start))}</p></section>` : ''}<section class="card"><h2>While you cook</h2><p class="caption">Recipe timers exclude the planning allowance. Check doneness yourself. Timer alerts require this app to remain open and active.</p><label class="check"><input id="alerts" type="checkbox" ${alertsEnabled ? 'checked' : ''}>Sound and notification alerts while open</label><label class="check" style="margin-top:14px"><input id="wake" type="checkbox" ${wakeLock ? 'checked' : ''}>Keep screen awake when supported</label>${btn('reset-progress', 'Reset cooking progress', 'small danger')}</section>${settingsCard()}${activitiesCard()}</aside></div>`;
 }
 function checklist(rows, { previewing = false } = {}) {
   let day = '';
-  return rows.map(r => {
+  const events = [...rows, ...visibleActivities().map(a => ({ ...a, isActivity: true }))].sort((a, b) => a.start - b.start || Number(b.isActivity ?? false) - Number(a.isActivity ?? false));
+  return events.map(r => {
+    if (r.isActivity) {
+      const key = localInput(r.start, g.zone).slice(0, 10), heading = day === key ? '' : `<h3 class="day-label">${esc(new Intl.DateTimeFormat('en', { timeZone: g.zone, weekday: 'long', month: 'long', day: 'numeric' }).format(r.start))}</h3>`; day = key;
+      return `${heading}<article class="activity-row"><time>${esc(new Intl.DateTimeFormat('en', { timeZone: g.zone, hour: 'numeric', minute: '2-digit' }).format(r.start))}–${esc(new Intl.DateTimeFormat('en', { timeZone: g.zone, hour: 'numeric', minute: '2-digit' }).format(r.end))}</time><div><strong>${esc(r.name)}</strong><p class="caption">${r.scope === 'hands-on' ? 'Family break · unattended cooking may continue' : r.scope === 'all' ? 'Kitchen unavailable' : 'Selected cooks / appliances unavailable'}</p></div></article>`;
+    }
     const { s, d } = findStep(r.stepId); if (!s) return '';
     const currentDay = localInput(r.start, g.zone).slice(0, 10), heading = day === currentDay ? '' : `<h3 class="day-label">${esc(new Intl.DateTimeFormat('en', { timeZone: g.zone, weekday: 'long', month: 'long', day: 'numeric' }).format(r.start))}</h3>`; day = currentDay;
     const index = d.steps.indexOf(s), priorComplete = index === 0 || d.steps[index - 1].progress?.end != null;
@@ -95,7 +115,7 @@ function checklist(rows, { previewing = false } = {}) {
   }).join('');
 }
 function timeline(rows) {
-  return `<div class="timeline">${g.resources.map(resource => {
+  return `<section class="activity-timeline"><h3>Blocked activities</h3>${visibleActivities().map(a => `<p class="caption"><strong>${esc(a.name)}</strong> · ${esc(display(a.start))}–${esc(display(a.end))}</p>`).join('') || '<p class="caption">No blocked activities.</p>'}</section><div class="timeline">${g.resources.map(resource => {
     const reservations = rows.filter(r => r.resources.includes(resource.id));
     return `<section class="timeline-lane"><h3>${esc(resource.name)} · ${resource.gapMinutes ?? g.gapMinutes}m between items</h3><div class="timeline-blocks">${reservations.map((r, i) => `${i ? `<span class="timeline-gap">${duration(Math.max(0, (r.start - reservations[i - 1].end) / MINUTE))}<br>between</span>` : ''}<div class="timeline-block"><strong>${esc(r.dishName)}</strong>${esc(r.stepName)}<br>${esc(display(r.start))}<br>to ${esc(display(r.end))}</div>`).join('') || '<p class="caption">No reservations</p>'}</div></section>`;
   }).join('')}</div>`;
@@ -109,7 +129,7 @@ function openSettings() {
   modalKind = 'settings'; draft = clone(g); renderSettings();
 }
 function renderSettings() {
-  openDialog('Gathering & serving times', `<div class="field-grid"><label class="wide">Gathering name<input name="name" value="${esc(draft.name)}" maxlength="300" required></label><label>Event time zone<input name="zone" value="${esc(draft.zone)}" required aria-describedby="zone-help"></label>${dateField('planningStart', 'Earliest planning start', draft.planningStart, draft.zone)}${numberField('gapMinutes', 'Minutes between appliance items', draft.gapMinutes, 0, 240)}${numberField('extraPerHour', 'Extra minutes per cooking hour', draft.extraPerHour, 0, 60)}</div><p id="zone-help" class="caption">Use an IANA zone such as America/Los_Angeles. Editing the zone interprets the dates below in that zone. Repeated or missing clock-change times are rejected.</p><p class="caption">Example: 120 recipe minutes + 20 extra minutes = 140 reserved. Then a 20-minute gap before the next item on that appliance.</p><h3>Serving occasions</h3>${draft.occasions.map((o, i) => `<fieldset data-occasion="${i}"><legend>Occasion ${i + 1}</legend><div class="field-grid"><label>Label<input name="occasionName${i}" value="${esc(o.name)}" maxlength="300" required></label>${dateField(`occasionAt${i}`, 'Serving date & time', o.servingAt, draft.zone)}</div>${btn('occasion-remove', 'Remove occasion', 'small danger', String(i))}</fieldset>`).join('')}${btn('occasion-add', '+ Add serving occasion')}`);
+  openDialog('Gathering & serving times', `<div class="field-grid"><label class="wide">Gathering name<input name="name" value="${esc(draft.name)}" maxlength="300" required></label><label>Event time zone<input name="zone" value="${esc(draft.zone)}" required aria-describedby="zone-help"></label>${dateField('planningStart', 'Planning allowed from', draft.planningStart, draft.zone)}${numberField('gapMinutes', 'Minutes between appliance items', draft.gapMinutes, 0, 240)}${numberField('extraPerHour', 'Extra minutes per cooking hour', draft.extraPerHour, 0, 60)}</div><p id="zone-help" class="caption">Use an IANA zone such as America/Los_Angeles. Editing the zone interprets the dates below in that zone. Repeated or missing clock-change times are rejected.</p><p class="caption">Example: 120 recipe minutes + 20 extra minutes = 140 reserved. Then a 20-minute gap before the next item on that appliance.</p><h3>Serving occasions</h3>${draft.occasions.map((o, i) => `<fieldset data-occasion="${i}"><legend>Occasion ${i + 1}</legend><div class="field-grid"><label>Label<input name="occasionName${i}" value="${esc(o.name)}" maxlength="300" required></label>${dateField(`occasionAt${i}`, 'Serving date & time', o.servingAt, draft.zone)}</div>${btn('occasion-remove', 'Remove occasion', 'small danger', String(i))}</fieldset>`).join('')}${btn('occasion-add', '+ Add serving occasion')}`);
 }
 function collectSettings() {
   const f = new FormData(document.querySelector('#edit-form')), zone = String(f.get('zone')).trim();
@@ -120,7 +140,7 @@ function collectSettings() {
 function openDish(id) { modalKind = 'dish'; draft = id ? clone(g.dishes.find(d => d.id === id)) : newDish(g); renderDish(); }
 function renderDish() {
   const allSteps = [...g.dishes.filter(d => d.id !== draft.id).flatMap(d => d.steps.map(s => ({ ...s, dish: d.name }))), ...draft.steps.map(s => ({ ...s, dish: draft.name || 'This dish' }))];
-  openDialog(draft.name ? 'Edit dish' : 'Add a dish', `<div class="field-grid"><label>Dish name<input name="name" value="${esc(draft.name)}" maxlength="300" required autofocus></label>${numberField('servings', 'Servings / quantity', draft.servings, 1, 10000)}<label>Serving occasion<select name="occasionId">${option('', 'Own serving date/time', !draft.occasionId)}${g.occasions.map(o => option(o.id, `${o.name} · ${display(o.servingAt)}`, o.id === draft.occasionId)).join('')}</select></label>${dateField('servingAt', 'Own serving time (optional override)', draft.servingAt, g.zone, false)}<label>Can wait before serving?<select name="canHold">${option('', 'Choose a holding rule', draft.canHold === null)}${option('false', 'No — serve immediately', draft.canHold === false)}${option('true', 'Yes — enter limit and method', draft.canHold === true)}</select></label>${numberField('holdMinutes', 'Maximum finish-to-serving wait (minutes)', draft.holdMinutes, 0, 10080)}<label class="wide">Holding method / recipe guidance<input name="holdMethod" value="${esc(draft.holdMethod)}" maxlength="2000" placeholder="E.g. covered, off the oven"></label></div><p class="caption">If holding occupies equipment, add an explicit hold step with that appliance selected. For make-ahead cooking, add cooling, storage and reheating steps. Steps follow consecutively; waiting must be explicit.</p><h3>Preparation & cooking steps</h3>${draft.steps.map((s, i) => `<fieldset class="step-card" data-step="${i}"><legend>Step ${i + 1}${s.progress ? ' · actual work recorded' : ''}</legend><div class="step-heading"><strong>${esc(s.name)}</strong><div class="actions">${i ? btn('step-up', '↑ Move up', 'small', String(i)) : ''}${btn('step-remove', 'Remove', 'small danger', String(i))}</div></div><div class="field-grid"><label>Step name<input name="stepName${i}" value="${esc(s.name)}" maxlength="300" required></label><label>Step type<select name="kind${i}">${KINDS.map(k => option(k, k[0].toUpperCase() + k.slice(1), k === s.kind)).join('')}</select></label>${numberField(`minutes${i}`, 'Recipe / step duration (minutes)', s.minutes, 1, 10080)}<label>Temperature / appliance mode<input name="mode${i}" value="${esc(s.mode)}" maxlength="300" placeholder="E.g. 375°F, pressure cook"></label>${numberField(`extra${i}`, 'Extra cooking minutes/hour override', s.extraPerHour, 0, 60, `Inherit ${g.extraPerHour}`)}<label>Hands-on cook<select name="person${i}">${option('', 'Unassigned / unattended', !s.personId)}${g.people.map(p => option(p.id, p.name, p.id === s.personId)).join('')}</select></label></div><p class="caption">Appliances occupied for this entire step (none = off appliance)</p><div class="checkboxes">${g.resources.map(r => `<label class="check"><input type="checkbox" name="resource${i}" value="${esc(r.id)}" ${s.resources.includes(r.id) ? 'checked' : ''}>${esc(r.name)}</label>`).join('') || '<p class="caption">Add appliances in Your kitchen.</p>'}</div><details><summary>Additional dependencies & pinned start</summary><p class="caption">Previous steps in this dish are already dependencies. Select additional steps that must finish before this one. Use Ctrl/Cmd to select more than one on desktop.</p><label>Also wait for<select name="deps${i}" multiple>${allSteps.filter(x => x.id !== s.id).map(x => option(x.id, `${x.dish} · ${x.name}`, s.dependsOn.includes(x.id))).join('')}</select></label>${dateField(`pin${i}`, 'Pinned start (optional)', s.pinnedStart, g.zone, false)}</details></fieldset>`).join('')}${btn('step-add', '+ Add step')}<label style="margin-top:20px">Notes<textarea name="notes" maxlength="5000">${esc(draft.notes)}</textarea></label>`);
+  openDialog(draft.name ? 'Edit dish' : 'Add a dish', `<div class="field-grid"><label>Dish name<input name="name" value="${esc(draft.name)}" maxlength="300" required autofocus></label>${numberField('servings', 'Servings / quantity', draft.servings, 1, 10000)}<label>Serving occasion<select name="occasionId">${option('', 'Own serving date/time', !draft.occasionId)}${g.occasions.map(o => option(o.id, `${o.name} · ${display(o.servingAt)}`, o.id === draft.occasionId)).join('')}</select></label>${dateField('servingAt', 'Own serving time (optional override)', draft.servingAt, g.zone, false)}<label>Can wait before serving?<select name="canHold">${option('', 'Choose a holding rule', draft.canHold === null)}${option('false', 'No — serve immediately', draft.canHold === false)}${option('true', 'Yes — enter limit and method', draft.canHold === true)}</select></label>${numberField('holdMinutes', 'Maximum finish-to-serving wait (minutes)', draft.holdMinutes, 0, 10080)}<label class="wide">Holding method / recipe guidance<input name="holdMethod" value="${esc(draft.holdMethod)}" maxlength="2000" placeholder="E.g. covered, off the oven"></label></div><p class="caption">If holding occupies equipment, add an explicit hold step with that appliance selected. For make-ahead cooking, add cooling, storage and reheating steps. Steps follow consecutively; waiting must be explicit.</p><h3>Preparation & cooking steps</h3>${draft.steps.map((s, i) => `<fieldset class="step-card" data-step="${i}"><legend>Step ${i + 1}${s.progress ? ' · actual work recorded' : ''}</legend><div class="step-heading"><strong>${esc(s.name)}</strong><div class="actions">${i ? btn('step-up', '↑ Move up', 'small', String(i)) : ''}${btn('step-remove', 'Remove', 'small danger', String(i))}</div></div><div class="field-grid"><label>Step name<input name="stepName${i}" value="${esc(s.name)}" maxlength="300" required></label><label>Step type<select name="kind${i}">${KINDS.map(k => option(k, k[0].toUpperCase() + k.slice(1), k === s.kind)).join('')}</select></label>${numberField(`minutes${i}`, 'Recipe / step duration (minutes)', s.minutes, 1, 10080)}<label>Temperature / appliance mode<input name="mode${i}" value="${esc(s.mode)}" maxlength="300" placeholder="E.g. 375°F, pressure cook"></label>${numberField(`extra${i}`, 'Extra cooking minutes/hour override', s.extraPerHour, 0, 60, `Inherit ${g.extraPerHour}`)}<label>Attention during this step<select name="handsOn${i}">${option('auto', 'Automatic for this step type', s.handsOn == null)}${option('true', 'Needs attention throughout', s.handsOn === true)}${option('false', 'Unattended between handoffs', s.handsOn === false)}</select></label><label>Hands-on cook<select name="person${i}">${option('', 'Unassigned / unattended', !s.personId)}${g.people.map(p => option(p.id, p.name, p.id === s.personId)).join('')}</select></label></div><p class="caption">Appliances occupied for this entire step (none = off appliance)</p><div class="checkboxes">${g.resources.map(r => `<label class="check"><input type="checkbox" name="resource${i}" value="${esc(r.id)}" ${s.resources.includes(r.id) ? 'checked' : ''}>${esc(r.name)}</label>`).join('') || '<p class="caption">Add appliances in Your kitchen.</p>'}</div><details><summary>Additional dependencies & pinned start</summary><p class="caption">Previous steps in this dish are already dependencies. Select additional steps that must finish before this one. Use Ctrl/Cmd to select more than one on desktop.</p><label>Also wait for<select name="deps${i}" multiple>${allSteps.filter(x => x.id !== s.id).map(x => option(x.id, `${x.dish} · ${x.name}`, s.dependsOn.includes(x.id))).join('')}</select></label>${dateField(`pin${i}`, 'Pinned start (optional)', s.pinnedStart, g.zone, false)}</details></fieldset>`).join('')}${btn('step-add', '+ Add step')}<label style="margin-top:20px">Notes<textarea name="notes" maxlength="5000">${esc(draft.notes)}</textarea></label>`);
 }
 function collectDish() {
   const f = new FormData(document.querySelector('#edit-form'));
@@ -128,7 +148,7 @@ function collectDish() {
     servingAt: f.get('servingAt') ? parseLocal(f.get('servingAt'), g.zone) : null, canHold: f.get('canHold') === '' ? null : f.get('canHold') === 'true',
     holdMinutes: Number(f.get('holdMinutes')), holdMethod: String(f.get('holdMethod')).trim(), notes: String(f.get('notes')) });
   draft.steps.forEach((s, i) => Object.assign(s, { name: String(f.get(`stepName${i}`)).trim(), kind: f.get(`kind${i}`), minutes: Number(f.get(`minutes${i}`)), mode: String(f.get(`mode${i}`)),
-    extraPerHour: f.get(`extra${i}`) === '' ? null : Number(f.get(`extra${i}`)), personId: f.get(`person${i}`) || null,
+    handsOn: f.get(`handsOn${i}`) === 'auto' ? null : f.get(`handsOn${i}`) === 'true', extraPerHour: f.get(`extra${i}`) === '' ? null : Number(f.get(`extra${i}`)), personId: f.get(`person${i}`) || null,
     resources: f.getAll(`resource${i}`), dependsOn: f.getAll(`deps${i}`), pinnedStart: f.get(`pin${i}`) ? parseLocal(f.get(`pin${i}`), g.zone) : null }));
 }
 function openEntity(type, id) {
@@ -143,6 +163,14 @@ function collectEntity() {
   const f = new FormData(document.querySelector('#edit-form')); draft.name = String(f.get('name')).trim();
   if (entityType === 'resources') draft.gapMinutes = f.get('gap') === '' ? null : Number(f.get('gap'));
   draft.windows.forEach((w, i) => { w.start = parseLocal(f.get(`start${i}`), g.zone); w.end = parseLocal(f.get(`end${i}`), g.zone); });
+}
+function openActivity(id) {
+  modalKind = 'activity'; draft = id ? clone((g.activities ?? []).find(a => a.id === id)) : newActivity(g, uid());
+  openDialog(id ? 'Edit blocked activity' : 'Block time for an activity', `<div class="field-grid"><label class="wide">Activity name<input name="name" value="${esc(draft.name)}" maxlength="300" required></label><label>Repeat<select name="repeat">${option('daily', 'Every day in this gathering', draft.repeat === 'daily')}${option('once', 'On one date', draft.repeat === 'once')}</select></label><label data-once-date ${draft.repeat === 'daily' ? 'hidden' : ''}>Date for a one-time block<input type="date" name="date" value="${esc(draft.date)}" ${draft.repeat === 'once' ? 'required' : ''}></label><label>Start time<input type="time" name="startTime" value="${draft.startTime}" required></label><label>End time<input type="time" name="endTime" value="${draft.endTime}" required></label><label class="wide">What is unavailable?<select name="scope">${option('hands-on', 'All cooks — unattended cooking may continue', draft.scope === 'hands-on')}${option('all', 'All kitchen work and appliances', draft.scope === 'all')}${option('selected', 'Only selected cooks or appliances', draft.scope === 'selected')}</select></label></div><p class="caption">Times use ${esc(g.zone)}. An end time earlier than the start continues into the next day. Family breaks keep preparation and cooking handoffs outside the break. A cook assigned to a step is occupied throughout it.</p><details ${draft.scope === 'selected' ? 'open' : ''}><summary>Cooks / appliances for a selected block</summary><div class="checkboxes">${g.people.map(p => `<label class="check"><input type="checkbox" name="personIds" value="${esc(p.id)}" ${draft.personIds.includes(p.id) ? 'checked' : ''}>${esc(p.name)}</label>`).join('')}${g.resources.map(r => `<label class="check"><input type="checkbox" name="resourceIds" value="${esc(r.id)}" ${draft.resourceIds.includes(r.id) ? 'checked' : ''}>${esc(r.name)}</label>`).join('')}</div></details>`, `${id ? btn('activity-delete', 'Delete block', 'danger', id) : btn('close-dialog', 'Cancel')}<button type="submit" class="primary">Save block</button>`);
+}
+function collectActivity() {
+  const f = new FormData(document.querySelector('#edit-form'));
+  Object.assign(draft, { name: String(f.get('name')).trim(), repeat: f.get('repeat'), date: f.get('date'), startTime: f.get('startTime'), endTime: f.get('endTime'), scope: f.get('scope'), personIds: f.getAll('personIds'), resourceIds: f.getAll('resourceIds') });
 }
 async function generate() {
   if (busy) return;
@@ -159,7 +187,7 @@ async function generate() {
     modalKind = 'preview';
     const old = new Map(planRows().map(r => [r.stepId, r]));
     const changes = preview.rows.filter(r => old.has(r.stepId) && old.get(r.stepId).start !== r.start);
-    openDialog(preview.status === 'ready' ? 'Your proposed cooking plan' : 'This plan needs a little room', preview.status === 'ready' ? `<p>${preview.rows.length} steps across ${g.occasions.length} serving occasion(s). ${changes.length} existing start time(s) change.</p><p class="caption">Review the proposal before replacing the accepted plan. Actual and pinned work stays fixed.</p>${changes.length ? `<details open><summary>Changed starts</summary>${changes.map(r => `<p class="caption">${esc(r.dishName)} / ${esc(r.stepName)}: ${esc(display(old.get(r.stepId).start))} → ${esc(display(r.start))}</p>`).join('')}</details>` : ''}${checklist(preview.rows, { previewing: true })}` : `<div class="alert error"><ul>${preview.issues.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div><p class="caption">Holding rules, temperature and recipe times are never changed automatically. Adjust the menu or constraints and try again.</p>`, `${btn('close-dialog', preview.status === 'ready' ? 'Keep previous plan' : 'Back to editing')}${preview.status === 'ready' ? btn('accept-plan', 'Accept cooking plan', 'primary') : ''}`);
+    openDialog(preview.status === 'ready' ? 'Your proposed cooking plan' : 'This plan needs a little room', preview.status === 'ready' ? `<p>${preview.rows.length} steps across ${g.occasions.length} serving occasion(s). ${changes.length} existing start time(s) change.</p><p class="caption">Review the proposal before replacing the accepted plan. Actual and pinned work stays fixed.</p>${changes.length ? `<details open><summary>Changed starts</summary>${changes.map(r => `<p class="caption">${esc(r.dishName)} / ${esc(r.stepName)}: ${esc(display(old.get(r.stepId).start))} → ${esc(display(r.start))}</p>`).join('')}</details>` : ''}${startSummary(preview)}${preview.earliestPlan && preview.earliestPlan.rows[0].start < preview.rows[0].start ? btn('preview-earlier', 'Review earlier-start option', 'small') : ''}${checklist(preview.rows, { previewing: true })}` : `<div class="alert error"><ul>${preview.issues.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div><p class="caption">Holding rules, temperature and recipe times are never changed automatically. Adjust the menu or constraints and try again.</p>`, `${btn('close-dialog', preview.status === 'ready' ? 'Keep previous plan' : 'Back to editing')}${preview.status === 'ready' ? btn('accept-plan', 'Accept cooking plan', 'primary') : ''}`);
   } catch (e) { notice(e.message, true); }
   finally { busy = false; worker?.terminate(); render(); }
 }
@@ -183,6 +211,12 @@ async function saveModal() {
     collectEntity(); const old = candidate[entityType].findIndex(r => r.id === draft.id);
     if (old < 0) candidate[entityType].push(draft); else candidate[entityType][old] = draft;
   }
+  if (modalKind === 'activity') {
+    collectActivity(); candidate.activities ??= [];
+    const old = candidate.activities.findIndex(a => a.id === draft.id);
+    if (old < 0) candidate.activities.push(draft); else candidate.activities[old] = draft;
+    expandActivities(candidate);
+  }
   const errors = validate(candidate); if (errors.length) throw Error(errors.join('\n'));
   g = candidate; invalidate(); dialog.close(); await persist();
 }
@@ -205,7 +239,7 @@ function tick() {
 }
 async function action(name, id) {
   if (saving && !['export', 'close-dialog'].includes(name)) { notice('Finishing the local save. Please try again in a moment.'); return; }
-  if (name === 'close-dialog') { if (['dish', 'settings', 'entity'].includes(modalKind) && !confirm('Discard unsaved editor changes?')) return; dialog.close(); return; }
+  if (name === 'close-dialog') { if (['dish', 'settings', 'entity', 'activity'].includes(modalKind) && !confirm('Discard unsaved editor changes?')) return; dialog.close(); return; }
   if (name === 'export-recovery') {
     const url = URL.createObjectURL(new Blob([JSON.stringify({ app: 'family-kitchen-timer-recovery', records: quarantined }, null, 2)], { type: 'application/json' }));
     const a = document.createElement('a'); a.href = url; a.download = 'gather-recovery.json'; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); return;
@@ -235,6 +269,16 @@ async function action(name, id) {
   if (name === 'gathering-delete') {
     if (!confirm(`Delete “${g.name}” from this browser? Export a backup first if needed.`)) return;
     await deleteGathering(g.id, g.revision); channel?.postMessage({ id: g.id, revision: -1 }); await refreshList(); g = gatherings[0] ?? null; dialog.close(); render(); return;
+  }
+  if (name === 'activities') { modalKind = 'activities'; openDialog('Meals & breaks', activitiesCard(), btn('close-dialog', 'Done')); return; }
+  if (name === 'activity-add' || name === 'activity-edit') return openActivity(id);
+  if (name === 'activity-delete') { g.activities = g.activities.filter(a => a.id !== id); invalidate(); dialog.close(); await persist(); return; }
+  if (name === 'activity-presets') {
+    const candidate = clone(g); candidate.activities ??= [];
+    const presets = [['Breakfast', '07:30', '08:00'], ['Lunch', '12:00', '13:00'], ['Dinner', '18:00', '19:00']];
+    for (const [label, startTime, endTime] of presets) if (!candidate.activities.some(a => a.name === label && a.repeat === 'daily')) candidate.activities.push({ ...newActivity(g, uid()), name: label, startTime, endTime });
+    const errors = validate(candidate, { scheduling: false }); if (errors.length) throw Error(errors.join('\n')); expandActivities(candidate);
+    g = candidate; invalidate(); dialog.close(); await persist(); return;
   }
   if (name === 'settings') return openSettings();
   if (name === 'dish-add' || name === 'dish-edit') return openDish(id);
@@ -273,10 +317,21 @@ async function action(name, id) {
   }
   if (name.startsWith('window-')) { collectEntity(); if (name === 'window-add') draft.windows.push({ start: g.planningStart, end: Math.max(...g.occasions.map(o => o.servingAt), g.planningStart + 86400000) }); else draft.windows.splice(Number(id), 1); renderEntity(); return; }
   if (name === 'entity-delete') {
-    if (g.dishes.some(d => d.steps.some(s => entityType === 'resources' ? s.resources.includes(draft.id) : s.personId === draft.id))) throw Error('This entry is used by a dish. Remove its assignments first.');
+    if (g.dishes.some(d => d.steps.some(s => entityType === 'resources' ? s.resources.includes(draft.id) : s.personId === draft.id)) || (g.activities ?? []).some(a => (entityType === 'resources' ? a.resourceIds : a.personIds).includes(draft.id))) throw Error('This entry is used by a dish. Remove its assignments first.');
     g[entityType] = g[entityType].filter(x => x.id !== draft.id); invalidate(); dialog.close(); await persist(); return;
   }
   if (name === 'generate') return generate();
+  if (name === 'preview-earlier') {
+    const earlier = preview?.earliestPlan;
+    if (!earlier?.rows?.length) return;
+    const changed = earlier.rows.filter(r => planRows().some(old => old.stepId === r.stepId && old.start !== r.start));
+    openDialog('Review the earlier-start option', `${startSummary({ ...earlier, earliestPlan: earlier })}<p class="caption">${changed.length} starts change from the accepted plan. All dishes, resources and activity blocks were checked together.</p>${checklist(earlier.rows, { previewing: true })}`, `${btn('close-dialog', 'Keep previous plan')}${btn('accept-earlier', 'Accept earlier-start plan', 'primary')}`); return;
+  }
+  if (name === 'accept-earlier') {
+    if (!preview?.earliestPlan) return;
+    preview = { ...preview.earliestPlan, earliestPlan: preview.earliestPlan };
+    name = 'accept-plan';
+  }
   if (name === 'accept-plan') {
     if (preview?.status !== 'ready') return;
     g.schedule = preview; preview = null; tab = 'cook'; dialog.close(); await persist(); return;
@@ -300,9 +355,9 @@ document.addEventListener('click', e => {
   const b = e.target.closest('[data-action]'); if (!b || b.disabled) return;
   Promise.resolve(action(b.dataset.action, b.dataset.id)).catch(error => dialog.open ? formError(error) : notice(error.message, true));
 });
-dialog.addEventListener('cancel', e => { if (['dish', 'settings', 'entity'].includes(modalKind) && !confirm('Discard unsaved editor changes?')) e.preventDefault(); });
+dialog.addEventListener('cancel', e => { if (['dish', 'settings', 'entity', 'activity'].includes(modalKind) && !confirm('Discard unsaved editor changes?')) e.preventDefault(); });
 dialog.addEventListener('close', () => { if (!dialog.open) dialog.innerHTML = ''; });
-dialog.addEventListener('submit', e => { e.preventDefault(); if (!['dish', 'settings', 'entity'].includes(modalKind)) return; saveModal().catch(formError); });
+dialog.addEventListener('submit', e => { e.preventDefault(); if (!['dish', 'settings', 'entity', 'activity'].includes(modalKind)) return; saveModal().catch(formError); });
 document.addEventListener('keydown', e => {
   if (e.target.matches('[role=tab]') && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) {
     e.preventDefault(); tab = e.key === 'Home' ? 'plan' : e.key === 'End' ? 'cook' : tab === 'plan' ? 'cook' : 'plan'; render(); document.querySelector(`#tab-${tab}`).focus();
@@ -310,6 +365,8 @@ document.addEventListener('keydown', e => {
 });
 document.addEventListener('change', async e => {
   try {
+    if (modalKind === 'activity' && e.target.name === 'repeat') { const date = dialog.querySelector('input[name=date]'); date.required = e.target.value === 'once'; date.closest('label').hidden = !date.required; }
+    if (modalKind === 'activity' && e.target.name === 'scope') dialog.querySelector('details').open = e.target.value === 'selected';
     if (e.target.id === 'gathering-select') {
       if (saving) { render(); return; }
       if (saveError && !confirm('Your edits are unsaved. Export before switching. Continue?')) { render(); return; }
@@ -336,7 +393,7 @@ document.querySelector('#import-file').addEventListener('change', async e => {
   try { const file = e.target.files[0]; if (!file) return; if (file.size > MAX_IMPORT_BYTES) throw Error('Import is limited to 2 MB.'); openImportPreview(parseImport(await file.text())); }
   catch (error) { notice(error.message, true); } finally { e.target.value = ''; }
 });
-window.addEventListener('beforeunload', e => { if (saveError || dialog.open && ['dish', 'settings', 'entity'].includes(modalKind)) { e.preventDefault(); e.returnValue = ''; } });
+window.addEventListener('beforeunload', e => { if (saveError || dialog.open && ['dish', 'settings', 'entity', 'activity'].includes(modalKind)) { e.preventDefault(); e.returnValue = ''; } });
 window.addEventListener('focus', async () => {
   try { await refreshList(); const saved = gatherings.find(x => x.id === g?.id); if (saved && saved.revision !== g.revision) { stale = true; notice('A newer version was saved in another tab. Export your edits or reload.', true); render(); } } catch { /* Keep current state usable during storage failure. */ }
 });
