@@ -10,9 +10,10 @@ Plan multiple dishes for meals on one or more days, working backward from servin
 2. Set serving occasions, dates, time zone and earliest planning start. Dishes can override an occasion's serving time.
 3. List physical appliances and optional cooks. Add availability windows if they are not available throughout the plan.
 4. Add dishes and consecutive steps. Specify whether each dish can wait before serving and enter its holding limit/method when applicable.
-5. Build the cooking plan, review the proposal and accept it. Switch between a chronological checklist and appliance reservations.
-6. Start recipe timers and mark steps done while cooking. Preview/accept a replan after progress changes. Actual and pinned work stays fixed.
-7. Export a JSON backup or print the complete cooking checklist. Import can create a fresh copy or explicitly replace a matching local gathering.
+5. Add meals or other blocked activities, once or every day. Choose family time (unattended cooking can continue), all kitchen work, or selected cooks/appliances.
+6. Build the cooking plan, review the proposal and accept it. Switch between a chronological checklist and appliance reservations.
+7. Start recipe timers and mark steps done while cooking. Preview/accept a replan after progress changes. Actual and pinned work stays fixed.
+8. Export a JSON backup or print the complete cooking checklist. Import can create a fresh copy or explicitly replace a matching local gathering.
 
 ### Scheduling allowances
 
@@ -21,6 +22,12 @@ The editable gathering defaults are 20 minutes between different items on the sa
 `reserved cooking minutes = recipe minutes + ceil(recipe minutes × extra minutes per hour / 60)`
 
 A 120-minute recipe reserves 140 minutes at the default rate. A subsequent 60-minute item reserves 70 minutes, with one 20-minute gap between the items: 230 minutes total. Recipe timers still ring at the recipe duration, independently of the reserve. Other step types receive no automatic allowance.
+
+### Meals, breaks and start times
+
+Use **Meals & breaks** near the top to add standard daily meal blocks or your own activities. Daily blocks use the gathering's time zone and repeat across its planning days, including overnight blocks. One-date blocks apply only on the selected day. Family breaks prevent preparation and cooking handoffs during the break; unattended cooking that started before it can continue. Choose an all-kitchen or selected-appliance block when even unattended use must stop. Step attention can be automatic, hands-on throughout, or unattended between handoffs; assigning a cook always reserves that person's attention.
+
+The preview and accepted plan show **First task in this plan** and **Earliest feasible start**. The second time comes from a complete earlier schedule that also meets holding limits, blocked time, availability and shared resources; it is not just a subtraction from serving time. Review the earlier option's full checklist before accepting it. If bounded optimization stops early, the label says **Earliest feasible start found** rather than claiming a proven minimum. **Planning allowed from** is your editable lower bound, separate from both calculated start times. A stale plan clearly needs replanning.
 
 ### Holding and make-ahead meals
 

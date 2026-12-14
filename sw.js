@@ -1,10 +1,10 @@
-const VERSION = '8d7c08725d2b357b';
+const VERSION = '24124cf6f5479276';
 const PREFIX = `gather:${new URL(self.registration.scope).pathname}:`;
 const CACHE = PREFIX + VERSION;
 const ASSETS = [
   './', './index.html', './styles.css', './manifest.webmanifest',
   './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png',
-  './src/app.js', './src/model.js', './src/time.js', './src/scheduler.js',
+  './src/app.js', './src/activities.js', './src/model.js', './src/time.js', './src/scheduler.js',
   './src/scheduler-worker.js', './src/storage.js', './src/transfer.js',
   './src/timers.js', './src/pwa.js'
 ];

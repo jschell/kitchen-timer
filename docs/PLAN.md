@@ -28,3 +28,13 @@ Publish application code only in this repository. No household plans are committ
 - 13 Chromium browser scenarios pass: mobile/desktop layout, editor workflows, offline scheduling, persistence, safe import/export, print, stale revisions, quota failure, corrupt-record recovery, worker errors, timers and explicit PWA updates.
 - CI runner pinned to ubuntu-24.04 because the pinned Playwright release does not support the moving ubuntu-latest (26.04) image. PR CI and Pages deployment are checked separately at delivery.
 - Real iPhone locked/background/closed alarm behavior, install UX and family menu-entry effort remain explicit manual acceptance checks.
+
+## Follow-up: meal blocks and both start times
+
+- [x] One-date/daily named activity blocks in the gathering's local time zone, including overnight blocks.
+- [x] Family attention, whole-kitchen and selected cook/appliance scopes; explicit per-step attention.
+- [x] Scheduler and verifier enforce blocks, including unattended cooking handoffs, without expanding holding limits.
+- [x] Prominent first task in the accepted plan and earliest complete feasible start alternative, with bounded-search qualification.
+- [x] Review/accept the earlier plan; persist, export/import, print and cache the new features offline.
+- [x] Extended model/browser tests: 36 model tests and 15 Chromium scenarios pass.
+- Delivery: GitHub CI, merge and Pages rollout are verified at release.

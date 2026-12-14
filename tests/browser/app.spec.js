@@ -108,3 +108,20 @@ test('worker startup failure releases the busy state and keeps the menu editable
   await example(page);await page.evaluate(()=>{window.Worker=class { constructor(){throw Error('Simulated worker failure');} };});
   await page.getByRole('button',{name:'Build cooking plan',exact:true}).click();await expect(page.locator('#notice')).toContainText('Simulated worker failure');await expect(page.getByRole('button',{name:'Build cooking plan',exact:true})).toBeEnabled();
 });
+
+test('meal blocks, both start times and the reviewed earlier plan persist offline',async({page,context})=>{
+  await page.goto('./');const g=gathering(),d=dish(g,'Afternoon preparation',60,360);d.steps[0].kind='prep';await importPlan(page,g);
+  await page.getByRole('button',{name:'+ Add block',exact:true}).click();await page.locator('input[name=name]').fill('Family lunch');
+  await page.locator('select[name=repeat]').selectOption('once');await page.locator('input[name=date]').fill('2027-01-02');await page.locator('input[name=startTime]').fill('11:00');await page.locator('input[name=endTime]').fill('13:00');
+  await page.getByRole('button',{name:'Save block',exact:true}).click();await expect(page.getByText('Family lunch',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Build cooking plan',exact:true}).click();await expect(page.locator('#editor [data-first-start]')).toContainText('5:00 PM');await expect(page.locator('#editor [data-earliest-start]')).toContainText('1:00 PM');
+  await page.getByRole('button',{name:'Review earlier-start option',exact:true}).click();await expect(page.getByRole('heading',{name:'Review the earlier-start option'})).toBeVisible();await page.getByRole('button',{name:'Accept earlier-start plan',exact:true}).click();
+  await expect(page.locator('main [data-first-start]')).toContainText('1:00 PM');await expect(page.locator('main [data-earliest-start]')).toContainText('1:00 PM');await expect(page.locator('.activity-row')).toContainText('Family lunch');
+  await expect(page.locator('#offline-status')).toContainText('Ready offline');await context.setOffline(true);await page.reload();await expect(page.locator('main [data-first-start]')).toContainText('1:00 PM');await page.getByRole('tab',{name:/Cooking plan/}).click();await expect(page.locator('.activity-row')).toContainText('Family lunch');await context.setOffline(false);
+});
+test('daily meal presets are editable, can block all kitchen work, and can be deleted',async({page})=>{
+  await example(page);await page.getByRole('button',{name:'Meals & breaks',exact:true}).click();await page.getByRole('button',{name:'Add daily meal blocks',exact:true}).last().click();
+  await expect(page.getByText('Breakfast',{exact:true})).toBeVisible();await expect(page.getByText('Lunch',{exact:true})).toBeVisible();await expect(page.getByText('Dinner',{exact:true})).toBeVisible();
+  await page.locator('[data-action=activity-edit]').first().click();await page.locator('select[name=scope]').selectOption('all');await page.getByRole('button',{name:'Save block',exact:true}).click();await expect(page.getByText(/07:30–08:00.*All kitchen work blocked/)).toBeVisible();
+  await page.locator('[data-action=activity-edit]').first().click();await page.getByRole('button',{name:'Delete block',exact:true}).click();await expect(page.getByText('Breakfast',{exact:true})).not.toBeVisible();
+});

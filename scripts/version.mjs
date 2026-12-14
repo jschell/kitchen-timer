@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 export const assets = ['index.html','styles.css','manifest.webmanifest','icons/icon.svg','icons/icon-192.png','icons/icon-512.png',
-  ...['app','model','time','scheduler','scheduler-worker','storage','transfer','timers','pwa'].map(x => `src/${x}.js`)];
+  ...['app','activities','model','time','scheduler','scheduler-worker','storage','transfer','timers','pwa'].map(x => `src/${x}.js`)];
 const sw = readFileSync('sw.js', 'utf8');
 const hash = createHash('sha256');
 for (const file of assets) hash.update(file).update(readFileSync(file));
