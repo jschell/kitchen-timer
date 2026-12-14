@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#244d3b">
+  <meta name="description" content="Plan the meal, share the kitchen, bring everything to the table on time. An offline family cooking planner.">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="./icons/icon-192.png">
+  <link rel="stylesheet" href="./styles.css">
+  <title>Gather · Kitchen planner</title>
+</head>
+<body>
+  <header class="app-header">
+    <a class="brand" href="./" aria-label="Gather home"><span class="brand-icon" aria-hidden="true">◷</span> Gather<span class="brand-sub">a little room for everything</span></a>
+    <div class="header-status"><span id="offline-status" role="status">Checking offline setup…</span><button id="update-app" class="small" hidden>Update app</button><button id="install-app" class="small" hidden>Install</button></div>
+  </header>
+  <div id="notice" class="notice" role="status" hidden></div>
+  <main id="app" tabindex="-1"><p class="loading">Setting the table…</p></main>
+  <footer>Stored on this browser · Export a backup before clearing browser data.<span>Recipe times are estimates. Keep the app open for timer alerts.</span></footer>
+  <dialog id="editor" aria-labelledby="dialog-title"></dialog>
+  <input id="import-file" type="file" accept=".json,application/json" hidden>
+  <script type="module" src="./src/app.js"></script>
+</body>
+</html>
